@@ -3,6 +3,7 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import text
 
 from app.config import get_settings
@@ -14,12 +15,32 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     """Startup and shutdown lifecycle."""
-    # Startup: verify DB connection and register pgvector
+    # 1. Verify DB connectivity
     async with async_session_factory() as session:
         await session.execute(text("SELECT 1"))
-    app.state.graph = None  # LangGraph graph initialized in graph.py on first use
+
+    # 2. Initialize LangGraph PostgresSaver (uses psycopg3, NOT asyncpg)
+    #    LANGGRAPH_DB_URL must be postgresql:// (no +asyncpg prefix)
+    pool = AsyncConnectionPool(
+        conninfo=settings.langgraph_db_url,
+        max_size=5,
+        open=False,
+    )
+    await pool.open()
+
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    checkpointer = AsyncPostgresSaver(pool)
+    await checkpointer.setup()  # Creates LangGraph checkpoint tables if not exist
+
+    # 3. Build and compile LangGraph graph
+    from app.agents.graph import build_nexus_graph
+    app.state.graph = build_nexus_graph(checkpointer)
+    app.state.db_pool = pool
+
     yield
-    # Shutdown: dispose engine
+
+    # Shutdown
+    await pool.close()
     await engine.dispose()
 
 
@@ -38,7 +59,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# --- Routers (imported here to avoid circular imports) ---
+# Routers
 from app.api import batch, meetings  # noqa: E402
 
 app.include_router(batch.router, prefix="/api")
@@ -55,4 +76,11 @@ async def health() -> dict[str, Any]:
     except Exception as exc:
         db_status = f"error: {exc}"
 
-    return {"status": "ok", "db": db_status, "version": app.version}
+    graph_status = "ready" if getattr(app.state, "graph", None) else "not initialized"
+
+    return {
+        "status": "ok",
+        "db": db_status,
+        "graph": graph_status,
+        "version": app.version,
+    }
