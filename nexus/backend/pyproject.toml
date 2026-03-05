@@ -1,0 +1,61 @@
+[project]
+name = "nexus-backend"
+version = "0.1.0"
+description = "Nexus — AI-powered networking CRM backend"
+requires-python = ">=3.12"
+
+dependencies = [
+    # Web framework
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "pydantic-settings>=2.6.0",
+    "python-multipart>=0.0.12",
+
+    # Database (async)
+    "sqlalchemy[asyncio]>=2.0.35",
+    "asyncpg>=0.30.0",
+    "alembic>=1.14.0",
+    "pgvector>=0.3.5",
+
+    # LangGraph + LLM (Anthropic only, zero OpenAI dependency)
+    "langgraph>=0.2.60",
+    "langchain-anthropic>=0.3.0",
+    "langchain-core>=0.3.25",
+
+    # LangGraph PostgresSaver — requires psycopg v3 (NOT psycopg2)
+    "psycopg[binary]>=3.2.0",
+    "psycopg-pool>=3.2.0",
+
+    # Local embeddings — sentence-transformers/all-MiniLM-L6-v2 (384 dims)
+    "sentence-transformers>=3.3.0",
+
+    # Connectors
+    "slack-sdk>=3.33.0",
+    "httpx>=0.28.0",
+
+    # Utilities
+    "tenacity>=9.0.0",
+    "python-dateutil>=2.9.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "respx>=0.21.0",
+    "mypy>=1.13.0",
+    "sqlalchemy[mypy]>=2.0.35",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["sqlalchemy.ext.mypy.plugin"]
